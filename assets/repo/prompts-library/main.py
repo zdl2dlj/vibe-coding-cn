@@ -244,12 +244,13 @@ def is_jsonl_excel(excel_path: Path) -> bool:
                 if val.startswith('{') and val.endswith('}'):
                     try:
                         obj = json.loads(val)
-                        if 'title' in obj and 'content' in obj:
-                            return True
-                    except:
-                        pass
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+                    if isinstance(obj, dict) and 'title' in obj and 'content' in obj:
+                        return True
         return False
-    except:
+    except Exception:
+        # 探测失败时按“非 JSONL Excel”处理，但不吞掉 KeyboardInterrupt/SystemExit
         return False
 
 
@@ -264,6 +265,7 @@ def run_jsonl_excel_to_jsonl(excel_path: Path, project_root: Path) -> int:
     
     xlsx = pd.ExcelFile(excel_path)
     output_lines = []
+    skipped = 0
     cat_id = 0
     
     for sheet in xlsx.sheet_names:
@@ -280,17 +282,19 @@ def run_jsonl_excel_to_jsonl(excel_path: Path, project_root: Path) -> int:
             if col_str.startswith('{') and col_str.endswith('}'):
                 try:
                     obj = json.loads(col_str)
-                    if 'title' in obj and 'content' in obj:
-                        output_lines.append(json.dumps({
-                            "category_id": cat_id,
-                            "category": cat_name,
-                            "row": 1,
-                            "col": col_idx + 1,
-                            "title": obj["title"][:80],
-                            "content": obj["content"]
-                        }, ensure_ascii=False))
-                except:
-                    pass
+                except json.JSONDecodeError as e:
+                    skipped += 1
+                    print(f"⚠️  跳过无法解析的 JSON 单元格 (sheet={cat_name}, 列={col_idx + 1}): {e}", file=sys.stderr)
+                    continue
+                if 'title' in obj and 'content' in obj:
+                    output_lines.append(json.dumps({
+                        "category_id": cat_id,
+                        "category": cat_name,
+                        "row": 1,
+                        "col": col_idx + 1,
+                        "title": obj["title"][:80],
+                        "content": obj["content"]
+                    }, ensure_ascii=False))
         
         # 处理数据行
         for row_idx, row in df.iterrows():
@@ -301,17 +305,19 @@ def run_jsonl_excel_to_jsonl(excel_path: Path, project_root: Path) -> int:
                 if val_str.startswith('{') and val_str.endswith('}'):
                     try:
                         obj = json.loads(val_str)
-                        if 'title' in obj and 'content' in obj:
-                            output_lines.append(json.dumps({
-                                "category_id": cat_id,
-                                "category": cat_name,
-                                "row": row_idx + 2,
-                                "col": col_idx + 1,
-                                "title": obj["title"][:80],
-                                "content": obj["content"]
-                            }, ensure_ascii=False))
-                    except:
-                        pass
+                    except json.JSONDecodeError as e:
+                        skipped += 1
+                        print(f"⚠️  跳过无法解析的 JSON 单元格 (sheet={cat_name}, 行={row_idx + 2}, 列={col_idx + 1}): {e}", file=sys.stderr)
+                        continue
+                    if 'title' in obj and 'content' in obj:
+                        output_lines.append(json.dumps({
+                            "category_id": cat_id,
+                            "category": cat_name,
+                            "row": row_idx + 2,
+                            "col": col_idx + 1,
+                            "title": obj["title"][:80],
+                            "content": obj["content"]
+                        }, ensure_ascii=False))
     
     if not output_lines:
         print(f"❌ 未找到有效的 JSONL 数据: {excel_path}")
@@ -328,6 +334,8 @@ def run_jsonl_excel_to_jsonl(excel_path: Path, project_root: Path) -> int:
         f.write('\n'.join(output_lines))
     
     print(f"✅ Excel(JSONL)→JSONL OK: {excel_path.name} → {output_file.relative_to(project_root)} ({len(output_lines)} 条记录)")
+    if skipped:
+        print(f"⚠️  有 {skipped} 个单元格因 JSON 解析失败被跳过（详见上方 stderr 提示）", file=sys.stderr)
     return 0
 
 

@@ -23,7 +23,12 @@ class KiroParser(BaseParser):
         file_mtime = os.path.getmtime(filepath)
         
         conn = sqlite3.connect(filepath)
-        for row in conn.execute('SELECT key, value FROM conversations'):
+        try:
+            rows = conn.execute('SELECT key, value FROM conversations').fetchall()
+        finally:
+            conn.close()
+
+        for row in rows:
             cwd, value = row
             try:
                 data = json.loads(value)
@@ -87,6 +92,5 @@ class KiroParser(BaseParser):
                     start_time=start_time,
                     messages=messages
                 ))
-        
-        conn.close()
+
         return sessions
