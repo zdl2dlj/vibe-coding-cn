@@ -23,6 +23,7 @@ STEP_MAP = {
 }
 
 STEP_FLOW = ["step1", "step2", "step3", "step4", "step5"]
+MAX_RETRIES = 3
 
 
 def load_state() -> dict:
@@ -90,6 +91,42 @@ def run_step(step: str, state: dict, input_data: dict = None):
     return result
 
 
+def update_state_after_step(state: dict, step: str, result: dict, retrying: bool = False) -> None:
+    if step == "step4":
+        verify_status = result.get("verify", {}).get("status", "success")
+        state["verify"] = {"status": verify_status}
+
+    if step != "step5":
+        return
+
+    if state.get("verify", {}).get("status") == "failed":
+        state["target_step"] = "step2"
+        state["status"] = "retry"
+        message = "[RETRY] 验证仍失败，继续重试" if retrying else "[RETRY] 验证失败，返回 step2 重规划"
+        print(message)
+        return
+
+    state["target_step"] = "done"
+    state["status"] = "completed"
+    message = "[COMPLETE] 重试成功，工作流完成" if retrying else "[COMPLETE] 工作流完成"
+    print(message)
+
+
+def run_step_sequence(steps: list[str], state: dict, input_data: dict = None, retrying: bool = False) -> None:
+    for step in steps:
+        result = run_step(step, state, input_data)
+        if not result:
+            state["status"] = "error"
+            save_state(state)
+            return
+
+        update_state_after_step(state, step, result, retrying)
+        save_state(state)
+
+        if state.get("target_step") == "step2":
+            return
+
+
 def dispatch():
     """根据当前状态分发到下一步"""
     state = load_state()
@@ -116,80 +153,23 @@ def start_workflow(input_file: str = None):
         input_data = json.loads(Path(input_file).read_text(encoding="utf-8"))
     
     print(f"[START] 新工作流 run_id={run_id}")
-    
-    # 依次执行 step1 -> step5
-    for step in STEP_FLOW:
-        result = run_step(step, state, input_data)
-        
-        if not result:
-            state["status"] = "error"
+
+    run_step_sequence(STEP_FLOW, state, input_data)
+
+    while state.get("target_step") == "step2":
+        retry_count = state.get("retry_count", 0)
+        if retry_count >= MAX_RETRIES:
+            print("[FATAL] 超过最大重试次数")
+            state["status"] = "fatal_error"
             save_state(state)
             return
-        
-        # step4 后检查验证结果
-        if step == "step4":
-            verify_status = result.get("verify", {}).get("status", "success")
-            state["verify"] = {"status": verify_status}
-        
-        # step5 决定下一步
-        if step == "step5":
-            # 模拟 step5 的决策逻辑
-            if state.get("verify", {}).get("status") == "failed":
-                state["target_step"] = "step2"  # 失败回跳
-                state["status"] = "retry"
-                print(f"[RETRY] 验证失败，返回 step2 重规划")
-            else:
-                state["target_step"] = "done"
-                state["status"] = "completed"
-                print(f"[COMPLETE] 工作流完成")
-        
+
+        retry_count += 1
+        state["retry_count"] = retry_count
+        state["target_step"] = None
+        print(f"[RETRY {retry_count}/{MAX_RETRIES}] 从 step2 重新执行")
         save_state(state)
-        
-        # 如果需要回跳，递归处理（带熔断）
-        if state.get("target_step") == "step2":
-            retry_count = state.get("retry_count", 0) + 1
-            if retry_count > 3:
-                print(f"[FATAL] 超过最大重试次数")
-                state["status"] = "fatal_error"
-                save_state(state)
-                return
-            state["retry_count"] = retry_count
-            print(f"[RETRY {retry_count}/3] 从 step2 重新执行")
-            
-            # 递归调用自身，复用完整的验证逻辑
-            state["target_step"] = None  # 清除回跳标记
-            save_state(state)
-            
-            for retry_step in STEP_FLOW[1:]:  # step2 onwards
-                result = run_step(retry_step, state, input_data)
-                if not result:
-                    state["status"] = "error"
-                    save_state(state)
-                    return
-                
-                # step4 后检查验证结果
-                if retry_step == "step4":
-                    verify_status = result.get("verify", {}).get("status", "success")
-                    state["verify"] = {"status": verify_status}
-                
-                # step5 决定下一步
-                if retry_step == "step5":
-                    if state.get("verify", {}).get("status") == "failed":
-                        state["target_step"] = "step2"
-                        state["status"] = "retry"
-                        print(f"[RETRY] 验证仍失败，继续重试")
-                        break  # 跳出内层循环，触发外层重试检查
-                    else:
-                        state["target_step"] = "done"
-                        state["status"] = "completed"
-                        print(f"[COMPLETE] 重试成功，工作流完成")
-                
-                save_state(state)
-            
-            # 如果 step5 设置了新的回跳目标，继续递归
-            if state.get("target_step") == "step2":
-                continue  # 继续外层循环的下一次迭代（实际会被 break 跳出）
-            break
+        run_step_sequence(STEP_FLOW[1:], state, input_data, retrying=True)
 
 
 def main():

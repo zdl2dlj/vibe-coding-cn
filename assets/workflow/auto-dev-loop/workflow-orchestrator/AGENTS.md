@@ -18,4 +18,5 @@ workflow-orchestrator/
 ## 使用要点
 - 状态文件：`../workflow_engine/state/current_step.json` 为唯一调度入口；每次更新即触发对应 Runner。
 - 总控逻辑：Step5 依据 `verify.status` 回跳 step2 或标记完成；防止无限循环需在 Runner 中实现熔断计数。
+- 序列执行：首轮和回跳重试必须复用 Runner 的同一步骤序列函数，避免状态转换逻辑分叉。
 - 产物：按 `../workflow_engine/artifacts/<run_id>/<step>.{json,md}` 落盘，便于审计与归档。
