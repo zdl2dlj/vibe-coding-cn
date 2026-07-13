@@ -658,8 +658,8 @@ add_credential "kiro" '{"type":"kiro_o_auth","creds_file_path":"'$HOME'/.aws/sso
 
 # 添加 Gemini API Keys
 GEMINI_KEYS=(
-  "AIzaSyBt4pIYmLYheuMpXSCj5VLkCA-fhfdEVT4"
-  "AIzaSyBSllSwrObqvUiXqFG5RUJXB6woZoBSaTk"
+  "<YOUR_GEMINI_API_KEY_1>"
+  "<YOUR_GEMINI_API_KEY_2>"
   # 添加更多 keys...
 )
 for i in "${!GEMINI_KEYS[@]}"; do
