@@ -26,7 +26,11 @@ class ClaudeParser(BaseParser):
                 line = line.strip()
                 if not line:
                     continue
-                data = json.loads(line)
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    # 跳过损坏的单行，保留同一文件中的其余会话，避免整文件丢失
+                    continue
                 content = data.get('display', '')
                 if not content:
                     continue
